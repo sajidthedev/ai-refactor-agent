@@ -1,0 +1,531 @@
+import { App } from '@octokit/app';
+import { verify } from '@octokit/webhooks-methods';
+import { config } from '../env';
+import { createHmac } from 'crypto';
+
+// GitHub App instance
+const githubApp = new App({
+  appId: config.GITHUB_APP_ID,
+  privateKey: config.GITHUB_PRIVATE_KEY,
+  webhooks: {
+    secret: config.GITHUB_WEBHOOK_SECRET,
+  },
+});
+
+// Types for GitHub operations
+export interface GitHubRepository {
+  id: number;
+  name: string;
+  fullName: string;
+  owner: string;
+  defaultBranch: string;
+  private: boolean;
+  cloneUrl: string;
+  installationId?: number;
+}
+
+export interface GitHubCommit {
+  sha: string;
+  message: string;
+  author: {
+    name: string;
+    email: string;
+    date: string;
+  };
+  url: string;
+}
+
+export interface GitHubFile {
+  filename: string;
+  status: 'added' | 'modified' | 'removed' | 'renamed';
+  additions: number;
+  deletions: number;
+  changes: number;
+  patch?: string;
+  previousFilename?: string;
+}
+
+export interface GitHubFileContent {
+  path: string;
+  content: string;
+  encoding: 'base64' | 'utf-8';
+  sha: string;
+  size: number;
+}
+
+export interface GitHubPullRequest {
+  number: number;
+  title: string;
+  body: string;
+  state: 'open' | 'closed' | 'merged';
+  head: {
+    ref: string;
+    sha: string;
+  };
+  base: {
+    ref: string;
+    sha: string;
+  };
+  changedFiles: number;
+  additions: number;
+  deletions: number;
+}
+
+export interface SuggestedChange {
+  path: string;
+  startLine: number;
+  endLine: number;
+  body: string;
+  suggestion: string;
+}
+
+/**
+ * GitHub Service for handling GitHub App operations
+ */
+export class GitHubService {
+  /**
+   * Verify GitHub webhook signature
+   */
+  static async verifyWebhookSignature(
+    payload: string,
+    signature: string
+  ): Promise<boolean> {
+    try {
+      return await verify(
+        config.GITHUB_WEBHOOK_SECRET,
+        payload,
+        signature
+      );
+    } catch (error) {
+      console.error('Webhook signature verification failed:', error);
+      return false;
+    }
+  }
+
+  /**
+   * Alternative webhook verification using crypto (if needed)
+   */
+  static verifyWebhookSignatureManual(
+    payload: string | Buffer,
+    signature: string
+  ): boolean {
+    const expectedSignature = createHmac('sha256', config.GITHUB_WEBHOOK_SECRET)
+      .update(payload)
+      .digest('hex');
+    
+    const providedSignature = signature.replace('sha256=', '');
+    
+    return expectedSignature === providedSignature;
+  }
+
+  /**
+   * Get authenticated Octokit instance for installation
+   */
+  static async getInstallationOctokit(installationId: number) {
+    try {
+      const octokit = await githubApp.getInstallationOctokit(installationId);
+      return octokit;
+    } catch (error) {
+      console.error(`Failed to get installation Octokit for ${installationId}:`, error);
+      throw new Error(`GitHub App authentication failed for installation ${installationId}`);
+    }
+  }
+
+  /**
+   * Install GitHub App and get installation details
+   */
+  static async getInstallationForRepository(
+    owner: string,
+    repo: string
+  ): Promise<{ installationId: number; permissions: Record<string, string> }> {
+    try {
+      // Get app installation for repository
+      const { data: installation } = await githubApp.octokit.rest.apps.getRepoInstallation({
+        owner,
+        repo,
+      });
+
+      return {
+        installationId: installation.id,
+        permissions: installation.permissions || {},
+      };
+    } catch (error) {
+      console.error(`Failed to get installation for ${owner}/${repo}:`, error);
+      throw new Error(`GitHub App not installed on repository ${owner}/${repo}`);
+    }
+  }
+
+  /**
+   * Fetch repository metadata
+   */
+  static async fetchRepositoryMetadata(
+    installationId: number,
+    owner: string,
+    repo: string
+  ): Promise<GitHubRepository> {
+    try {
+      const octokit = await this.getInstallationOctokit(installationId);
+      
+      const { data: repository } = await octokit.rest.repos.get({
+        owner,
+        repo,
+      });
+
+      return {
+        id: repository.id,
+        name: repository.name,
+        fullName: repository.full_name,
+        owner: repository.owner.login,
+        defaultBranch: repository.default_branch,
+        private: repository.private,
+        cloneUrl: repository.clone_url,
+        installationId,
+      };
+    } catch (error) {
+      console.error(`Failed to fetch repository metadata for ${owner}/${repo}:`, error);
+      throw new Error(`Failed to fetch repository metadata: ${error}`);
+    }
+  }
+
+  /**
+   * Get commit details
+   */
+  static async getCommit(
+    installationId: number,
+    owner: string,
+    repo: string,
+    commitSha: string
+  ): Promise<GitHubCommit> {
+    try {
+      const octokit = await this.getInstallationOctokit(installationId);
+      
+      const { data: commit } = await octokit.rest.repos.getCommit({
+        owner,
+        repo,
+        ref: commitSha,
+      });
+
+      return {
+        sha: commit.sha,
+        message: commit.commit.message,
+        author: {
+          name: commit.commit.author?.name || 'Unknown',
+          email: commit.commit.author?.email || 'unknown@example.com',
+          date: commit.commit.author?.date || new Date().toISOString(),
+        },
+        url: commit.html_url,
+      };
+    } catch (error) {
+      console.error(`Failed to get commit ${commitSha} for ${owner}/${repo}:`, error);
+      throw new Error(`Failed to fetch commit: ${error}`);
+    }
+  }
+
+  /**
+   * List changed files for a commit
+   */
+  static async listChangedFilesForCommit(
+    installationId: number,
+    owner: string,
+    repo: string,
+    commitSha: string
+  ): Promise<GitHubFile[]> {
+    try {
+      const octokit = await this.getInstallationOctokit(installationId);
+      
+      const { data: commit } = await octokit.rest.repos.getCommit({
+        owner,
+        repo,
+        ref: commitSha,
+      });
+
+      return (commit.files || []).map((file): GitHubFile => ({
+        filename: file.filename,
+        status: file.status as GitHubFile['status'],
+        additions: file.additions,
+        deletions: file.deletions,
+        changes: file.changes,
+        ...(file.patch && { patch: file.patch }),
+        ...(file.previous_filename && { previousFilename: file.previous_filename }),
+      }));
+    } catch (error) {
+      console.error(`Failed to list changed files for commit ${commitSha}:`, error);
+      throw new Error(`Failed to list changed files: ${error}`);
+    }
+  }
+
+  /**
+   * List changed files for a pull request
+   */
+  static async listChangedFilesForPR(
+    installationId: number,
+    owner: string,
+    repo: string,
+    pullNumber: number
+  ): Promise<GitHubFile[]> {
+    try {
+      const octokit = await this.getInstallationOctokit(installationId);
+      
+      const { data: files } = await octokit.rest.pulls.listFiles({
+        owner,
+        repo,
+        pull_number: pullNumber,
+      });
+
+      return files.map((file): GitHubFile => ({
+        filename: file.filename,
+        status: file.status as GitHubFile['status'],
+        additions: file.additions,
+        deletions: file.deletions,
+        changes: file.changes,
+        ...(file.patch && { patch: file.patch }),
+        ...(file.previous_filename && { previousFilename: file.previous_filename }),
+      }));
+    } catch (error) {
+      console.error(`Failed to list changed files for PR #${pullNumber}:`, error);
+      throw new Error(`Failed to list changed files for PR: ${error}`);
+    }
+  }
+
+  /**
+   * Fetch file contents by path and SHA
+   */
+  static async fetchFileContent(
+    installationId: number,
+    owner: string,
+    repo: string,
+    path: string,
+    ref: string = 'HEAD'
+  ): Promise<GitHubFileContent> {
+    try {
+      const octokit = await this.getInstallationOctokit(installationId);
+      
+      const { data: file } = await octokit.rest.repos.getContent({
+        owner,
+        repo,
+        path,
+        ref,
+      });
+
+      // Handle file content (not directory)
+      if ('content' in file) {
+        const content = file.encoding === 'base64' 
+          ? Buffer.from(file.content, 'base64').toString('utf-8')
+          : file.content;
+
+        return {
+          path: file.path,
+          content,
+          encoding: 'utf-8',
+          sha: file.sha,
+          size: file.size,
+        };
+      } else {
+        throw new Error(`Path ${path} is not a file`);
+      }
+    } catch (error) {
+      console.error(`Failed to fetch file content for ${path}@${ref}:`, error);
+      throw new Error(`Failed to fetch file content: ${error}`);
+    }
+  }
+
+  /**
+   * Get pull request details
+   */
+  static async getPullRequest(
+    installationId: number,
+    owner: string,
+    repo: string,
+    pullNumber: number
+  ): Promise<GitHubPullRequest> {
+    try {
+      const octokit = await this.getInstallationOctokit(installationId);
+      
+      const { data: pr } = await octokit.rest.pulls.get({
+        owner,
+        repo,
+        pull_number: pullNumber,
+      });
+
+      return {
+        number: pr.number,
+        title: pr.title,
+        body: pr.body || '',
+        state: pr.state as GitHubPullRequest['state'],
+        head: {
+          ref: pr.head.ref,
+          sha: pr.head.sha,
+        },
+        base: {
+          ref: pr.base.ref,
+          sha: pr.base.sha,
+        },
+        changedFiles: pr.changed_files,
+        additions: pr.additions,
+        deletions: pr.deletions,
+      };
+    } catch (error) {
+      console.error(`Failed to get PR #${pullNumber}:`, error);
+      throw new Error(`Failed to get pull request: ${error}`);
+    }
+  }
+
+  /**
+   * Create a comment on a pull request
+   */
+  static async createPRComment(
+    installationId: number,
+    owner: string,
+    repo: string,
+    pullNumber: number,
+    body: string
+  ): Promise<{ id: number; url: string }> {
+    try {
+      const octokit = await this.getInstallationOctokit(installationId);
+      
+      const { data: comment } = await octokit.rest.issues.createComment({
+        owner,
+        repo,
+        issue_number: pullNumber,
+        body,
+      });
+
+      return {
+        id: comment.id,
+        url: comment.html_url,
+      };
+    } catch (error) {
+      console.error(`Failed to create PR comment on #${pullNumber}:`, error);
+      throw new Error(`Failed to create PR comment: ${error}`);
+    }
+  }
+
+  /**
+   * Create a review comment with suggested changes
+   */
+  static async createPRReviewComment(
+    installationId: number,
+    owner: string,
+    repo: string,
+    pullNumber: number,
+    commitSha: string,
+    path: string,
+    line: number,
+    body: string,
+    suggestion?: string
+  ): Promise<{ id: number; url: string }> {
+    try {
+      const octokit = await this.getInstallationOctokit(installationId);
+      
+      // Format body with suggestion if provided
+      const commentBody = suggestion 
+        ? `${body}\n\n\`\`\`suggestion\n${suggestion}\n\`\`\``
+        : body;
+      
+      const { data: comment } = await octokit.rest.pulls.createReviewComment({
+        owner,
+        repo,
+        pull_number: pullNumber,
+        commit_id: commitSha,
+        path,
+        line,
+        body: commentBody,
+      });
+
+      return {
+        id: comment.id,
+        url: comment.html_url,
+      };
+    } catch (error) {
+      console.error(`Failed to create review comment on ${path}:${line}:`, error);
+      throw new Error(`Failed to create review comment: ${error}`);
+    }
+  }
+
+  /**
+   * Create multiple suggested changes as a single review
+   */
+  static async createPRReview(
+    installationId: number,
+    owner: string,
+    repo: string,
+    pullNumber: number,
+    commitSha: string,
+    suggestions: SuggestedChange[],
+    reviewBody?: string
+  ): Promise<{ id: number; url: string }> {
+    try {
+      const octokit = await this.getInstallationOctokit(installationId);
+      
+      // Create review comments for suggestions
+      const comments = suggestions.map(suggestion => ({
+        path: suggestion.path,
+        line: suggestion.endLine,
+        body: suggestion.suggestion 
+          ? `${suggestion.body}\n\n\`\`\`suggestion\n${suggestion.suggestion}\n\`\`\``
+          : suggestion.body,
+      }));
+
+      const { data: review } = await octokit.rest.pulls.createReview({
+        owner,
+        repo,
+        pull_number: pullNumber,
+        commit_id: commitSha,
+        ...(reviewBody && { body: reviewBody }),
+        event: 'COMMENT',
+        comments,
+      });
+
+      return {
+        id: review.id,
+        url: review.html_url,
+      };
+    } catch (error) {
+      console.error(`Failed to create PR review with ${suggestions.length} suggestions:`, error);
+      throw new Error(`Failed to create PR review: ${error}`);
+    }
+  }
+
+  /**
+   * Check if repository has GitHub App installed
+   */
+  static async isAppInstalled(owner: string, repo: string): Promise<boolean> {
+    try {
+      await this.getInstallationForRepository(owner, repo);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * List all repositories where the app is installed
+   */
+  static async listInstallationRepositories(installationId: number): Promise<GitHubRepository[]> {
+    try {
+      const octokit = await this.getInstallationOctokit(installationId);
+      
+      const { data } = await octokit.rest.apps.listReposAccessibleToInstallation();
+      
+      return data.repositories.map(repo => ({
+        id: repo.id,
+        name: repo.name,
+        fullName: repo.full_name,
+        owner: repo.owner.login,
+        defaultBranch: repo.default_branch,
+        private: repo.private,
+        cloneUrl: repo.clone_url,
+        installationId,
+      }));
+    } catch (error) {
+      console.error(`Failed to list repositories for installation ${installationId}:`, error);
+      throw new Error(`Failed to list installation repositories: ${error}`);
+    }
+  }
+}
+
+// Export GitHub App instance for webhook handling
+export { githubApp };
+
+// Default export
+export default GitHubService;

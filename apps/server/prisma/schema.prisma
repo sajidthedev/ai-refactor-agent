@@ -1,0 +1,90 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// Repository model for tracking Git repositories
+model Repository {
+  id             String  @id @default(cuid())
+  provider       String  // "github" | "gitlab"
+  externalId     String  // External repository ID from provider
+  name           String  // Repository name (e.g., "owner/repo")
+  defaultBranch  String  @default("main")
+  installationId String? // GitHub App installation ID (for GitHub)
+  accessToken    String? // Access token for API calls
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  // Relations
+  analyses Analysis[]
+
+  // Indexes
+  @@unique([provider, externalId])
+  @@map("repositories")
+}
+
+// Analysis model for tracking analysis runs
+model Analysis {
+  id           String   @id @default(cuid())
+  repositoryId String
+  commitSha    String   // Git commit SHA being analyzed
+  status       String   // "queued" | "running" | "completed" | "failed"
+  summary      String?  // Optional summary of the analysis
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // Relations
+  repository   Repository    @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  suggestions  Suggestion[]
+  docArtifacts DocArtifact[]
+
+  // Indexes
+  @@index([repositoryId, commitSha])
+  @@map("analyses")
+}
+
+// Suggestion model for refactoring and documentation suggestions
+model Suggestion {
+  id          String @id @default(cuid())
+  analysisId  String
+  filePath    String // Path to the file within the repository
+  startLine   Int    // Starting line number
+  endLine     Int    // Ending line number
+  kind        String // "refactor" | "docs"
+  title       String // Brief title of the suggestion
+  description String // Detailed description
+  diff        String // Git diff or suggested changes
+  severity    String // "info" | "warn" | "error"
+
+  // Relations
+  analysis Analysis @relation(fields: [analysisId], references: [id], onDelete: Cascade)
+
+  // Indexes
+  @@index([analysisId])
+  @@index([filePath])
+  @@map("suggestions")
+}
+
+// DocArtifact model for generated documentation
+model DocArtifact {
+  id         String @id @default(cuid())
+  analysisId String
+  filePath   String // Path to the file the documentation is for
+  format     String // "jsdoc" | "docstring" | "markdown"
+  content    String // Generated documentation content
+
+  // Relations
+  analysis Analysis @relation(fields: [analysisId], references: [id], onDelete: Cascade)
+
+  // Indexes
+  @@index([analysisId])
+  @@index([filePath])
+  @@map("doc_artifacts")
+}

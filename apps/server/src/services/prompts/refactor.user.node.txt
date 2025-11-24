@@ -1,0 +1,114 @@
+Analyze the following Node.js/Express code for performance optimizations, security vulnerabilities, and modern best practices.
+
+## File Context:
+- **File**: {FILE_RELATIVE_PATH}
+- **Repository**: {REPO_NAME} ({REPO_PROVIDER})
+- **Lines**: {CODE_LINE_COUNT}
+- **Tech Stack**: {ANALYSIS_TECH_STACK}
+- **Branch**: {ANALYSIS_BRANCH}
+
+## Specific Areas to Review:
+
+### 1. Security Vulnerabilities
+- Input validation and sanitization (SQL injection, XSS, CSRF)
+- Authentication and authorization flaws
+- Insecure direct object references
+- Missing security headers (helmet.js recommendations)
+- Exposed sensitive information (API keys, passwords, stack traces)
+- Rate limiting and DDoS protection
+- File upload vulnerabilities
+- Dependency vulnerabilities and outdated packages
+
+### 2. Performance Optimizations
+- Database query optimization (N+1 queries, missing indexes)
+- Caching strategies (Redis, in-memory, HTTP caching)
+- Asynchronous operations and Promise handling
+- Memory leaks and garbage collection issues
+- Connection pooling and resource management
+- Inefficient algorithms and data structures
+- Bundle size and lazy loading opportunities
+- HTTP/2 and compression optimizations
+
+### 3. Modern Node.js/Express Patterns
+- ES6+ features adoption (async/await, destructuring, modules)
+- Error handling middleware and centralized error management
+- Middleware composition and reusability
+- Environment configuration management
+- Logging and monitoring best practices
+- API design patterns (RESTful, GraphQL, validation)
+- TypeScript integration for better type safety
+
+### 4. Code Quality Improvements
+- Function decomposition and single responsibility principle
+- Consistent error handling patterns
+- Input/output validation with schemas (Joi, Zod, etc.)
+- Code organization and module structure
+- Testing strategies and testability improvements
+- Documentation and code comments
+
+### 5. Production Readiness
+- Health check endpoints
+- Graceful shutdown handling
+- Process management and clustering
+- Environment-specific configurations
+- Monitoring and alerting setup
+- Database migration and versioning
+
+## Required Output Format:
+
+For each suggestion, provide a unified diff patch in this exact format:
+
+```diff
+--- a/path/to/file.js
++++ b/path/to/file.js
+@@ -line,count +line,count @@
+ context line
+-removed line
++added line
+ context line
+```
+
+## Example Response Structure:
+
+**Title**: Add input validation and rate limiting
+**Description**: Implement Joi validation for request bodies and add rate limiting to prevent abuse. This prevents injection attacks and ensures API stability under load.
+**Severity**: error
+**Diff**:
+```diff
+--- a/src/routes/users.js
++++ b/src/routes/users.js
+@@ -1,8 +1,15 @@
+ const express = require('express');
++const Joi = require('joi');
++const rateLimit = require('express-rate-limit');
+ const router = express.Router();
+
++const createUserSchema = Joi.object({
++  email: Joi.string().email().required(),
++  password: Joi.string().min(8).required()
++});
++
++const limiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 5 });
++
+-router.post('/users', async (req, res) => {
++router.post('/users', limiter, async (req, res) => {
+   try {
+-    const { email, password } = req.body;
++    const { error, value } = createUserSchema.validate(req.body);
++    if (error) return res.status(400).json({ error: error.details[0].message });
++    
++    const { email, password } = value;
+     // Create user logic
+   } catch (err) {
+     res.status(500).json({ error: 'Internal server error' });
+   }
+ });
+```
+
+## Code to Analyze:
+
+**File**: {FILE_RELATIVE_PATH} ({CODE_LINE_COUNT} lines)
+
+{CODE_CONTENT}
+
+Please provide specific, actionable suggestions with exact unified diff patches focusing on security vulnerabilities, performance issues, and modern Node.js/Express best practices.

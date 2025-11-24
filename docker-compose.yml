@@ -1,0 +1,193 @@
+# Docker Compose for AI Refactor Agent - Complete Stack
+# Includes server, worker, redis, and web services
+
+version: "3.8"
+
+services:
+  # =============================================================================
+  # AI Refactor Agent Server (API)
+  # =============================================================================
+  server:
+    build:
+      context: .
+      dockerfile: apps/server/Dockerfile
+    container_name: ai-refactor-server
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      # Application settings
+      NODE_ENV: production
+      PORT: 8080
+
+      # Database connection (using SQLite for simplicity, can be changed to PostgreSQL)
+      DATABASE_URL: "file:/app/data/app.db"
+
+      # Redis connection
+      REDIS_URL: redis://redis:6379
+
+      # GitHub App configuration (set these in .env file)
+      GITHUB_APP_ID: ${GITHUB_APP_ID:-}
+      GITHUB_PRIVATE_KEY: ${GITHUB_PRIVATE_KEY:-}
+      GITHUB_WEBHOOK_SECRET: ${GITHUB_WEBHOOK_SECRET:-}
+
+      # LLM API keys (set these in .env file)
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+
+      # Logging
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - ai-refactor-network
+    volumes:
+      # Persist SQLite database
+      - server_data:/app/data
+      # Mount logs directory for persistence
+      - ./logs:/app/apps/server/logs
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "wget",
+          "--no-verbose",
+          "--tries=1",
+          "--spider",
+          "http://localhost:8080/health",
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # =============================================================================
+  # AI Refactor Agent Worker (Background Jobs)
+  # =============================================================================
+  worker:
+    build:
+      context: .
+      dockerfile: apps/server/Dockerfile
+    container_name: ai-refactor-worker
+    restart: unless-stopped
+    environment:
+      # Application settings
+      NODE_ENV: production
+      WORKER: "1"
+
+      # Database connection (same as server)
+      DATABASE_URL: "file:/app/data/app.db"
+
+      # Redis connection
+      REDIS_URL: redis://redis:6379
+
+      # GitHub App configuration (set these in .env file)
+      GITHUB_APP_ID: ${GITHUB_APP_ID:-}
+      GITHUB_PRIVATE_KEY: ${GITHUB_PRIVATE_KEY:-}
+      GITHUB_WEBHOOK_SECRET: ${GITHUB_WEBHOOK_SECRET:-}
+
+      # LLM API keys (set these in .env file)
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+
+      # Logging
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - ai-refactor-network
+    volumes:
+      # Share SQLite database with server
+      - server_data:/app/data
+      # Mount logs directory for persistence
+      - ./logs:/app/apps/server/logs
+    healthcheck:
+      test: ["CMD", "pgrep", "-f", "node"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # =============================================================================
+  # Redis Cache & Queue
+  # =============================================================================
+  redis:
+    image: redis:7-alpine
+    container_name: ai-refactor-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    command: >
+      redis-server
+      --appendonly yes
+      --maxmemory 512mb
+      --maxmemory-policy allkeys-lru
+    volumes:
+      # Persist Redis data
+      - redis_data:/data
+    networks:
+      - ai-refactor-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # =============================================================================
+  # Web Frontend (Vite Preview)
+  # =============================================================================
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    container_name: ai-refactor-web
+    restart: unless-stopped
+    ports:
+      - "4173:4173"
+    environment:
+      # Application settings
+      NODE_ENV: production
+      PORT: 4173
+
+      # API connection
+      VITE_API_URL: http://server:8080
+    depends_on:
+      server:
+        condition: service_healthy
+    networks:
+      - ai-refactor-network
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "wget",
+          "--no-verbose",
+          "--tries=1",
+          "--spider",
+          "http://localhost:4173",
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+
+# =============================================================================
+# Networks
+# =============================================================================
+networks:
+  ai-refactor-network:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.20.0.0/16
+
+# =============================================================================
+# Volumes
+# =============================================================================
+volumes:
+  server_data:
+    driver: local
+  redis_data:
+    driver: local

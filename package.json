@@ -1,0 +1,49 @@
+{
+  "name": "ai-refactor-agent",
+  "version": "1.0.0",
+  "private": true,
+  "description": "AI-powered refactoring agent monorepo",
+  "workspaces": ["apps/*", "packages/*"],
+  "scripts": {
+    "dev": "node dev.js",
+    "dev:local": "node dev-local.js",
+    "dev:tunnel": "node dev-local.js --tunnel",
+    "dev:parallel": "pnpm --recursive run dev",
+    "dev:services": "concurrently --names \"REDIS,SERVER,WEB\" --prefix-colors \"magenta,blue,cyan\" \"redis-server --port 6379\" \"cd apps/server && pnpm run dev\" \"cd apps/web && pnpm run dev\"",
+    "build": "pnpm --recursive run build",
+    "start:server": "cd apps/server && pnpm run start",
+    "start:web": "cd apps/web && pnpm run preview",
+    "worker": "cd apps/server && pnpm run test:worker",
+    "lint": "pnpm --recursive run lint",
+    "lint:fix": "pnpm --recursive run lint:fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "type-check": "pnpm --recursive run type-check",
+    "test": "cd apps/server && pnpm run test",
+    "test:watch": "cd apps/server && pnpm run test:watch",
+    "test:coverage": "cd apps/server && pnpm run test:coverage",
+    "test:integration": "cd apps/server && pnpm run test:queue && pnpm run test:worker",
+    "test:server": "cd apps/server && pnpm run test:queue && pnpm run test:worker",
+    "db:generate": "cd apps/server && pnpm run db:generate",
+    "db:push": "cd apps/server && pnpm run db:push",
+    "db:migrate": "cd apps/server && pnpm run db:migrate",
+    "clean": "pnpm --recursive exec -- rm -rf dist node_modules/.cache"
+  },
+  "devDependencies": {
+    "@typescript-eslint/eslint-plugin": "^7.8.0",
+    "@typescript-eslint/parser": "^7.8.0",
+    "concurrently": "^9.2.1",
+    "cross-env": "^10.1.0",
+    "eslint": "^8.57.0",
+    "eslint-config-prettier": "^9.1.0",
+    "eslint-plugin-vue": "^9.26.0",
+    "prettier": "^3.2.5",
+    "typescript": "^5.4.5",
+    "wait-on": "^9.0.1"
+  },
+  "engines": {
+    "node": ">=18.0.0",
+    "pnpm": ">=8.0.0"
+  },
+  "packageManager": "pnpm@8.15.0"
+}

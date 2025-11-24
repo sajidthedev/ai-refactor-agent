@@ -1,0 +1,147 @@
+# Docker Compose for AI Refactor Agent Server
+# Includes server, Redis, and PostgreSQL for complete development environment
+
+version: "3.8"
+
+services:
+  # =============================================================================
+  # AI Refactor Agent Server
+  # =============================================================================
+  server:
+    build:
+      context: ../../
+      dockerfile: apps/server/Dockerfile
+    container_name: ai-refactor-server
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      # Application settings
+      NODE_ENV: production
+      PORT: 8080
+
+      # Database connection
+      DATABASE_URL: postgresql://ai_agent:secure_password@postgres:5432/ai_refactor_agent
+
+      # Redis connection
+      REDIS_URL: redis://redis:6379
+
+      # GitHub App configuration (set these in .env file)
+      GITHUB_APP_ID: ${GITHUB_APP_ID:-}
+      GITHUB_PRIVATE_KEY: ${GITHUB_PRIVATE_KEY:-}
+      GITHUB_WEBHOOK_SECRET: ${GITHUB_WEBHOOK_SECRET:-}
+
+      # LLM API keys (set these in .env file)
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+
+      # Logging
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - ai-refactor-network
+    volumes:
+      # Mount logs directory for persistence
+      - ./logs:/app/apps/server/logs
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # =============================================================================
+  # PostgreSQL Database
+  # =============================================================================
+  postgres:
+    image: postgres:15-alpine
+    container_name: ai-refactor-postgres
+    restart: unless-stopped
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB: ai_refactor_agent
+      POSTGRES_USER: ai_agent
+      POSTGRES_PASSWORD: secure_password
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256 --auth-local=scram-sha-256"
+    volumes:
+      # Persist database data
+      - postgres_data:/var/lib/postgresql/data
+      # Custom initialization scripts
+      - ./init-scripts:/docker-entrypoint-initdb.d
+    networks:
+      - ai-refactor-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ai_agent -d ai_refactor_agent"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # =============================================================================
+  # Redis Cache
+  # =============================================================================
+  redis:
+    image: redis:7-alpine
+    container_name: ai-refactor-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    command: >
+      redis-server
+      --appendonly yes
+      --requirepass ${REDIS_PASSWORD:-}
+      --maxmemory 512mb
+      --maxmemory-policy allkeys-lru
+    volumes:
+      # Persist Redis data
+      - redis_data:/data
+    networks:
+      - ai-refactor-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # =============================================================================
+  # Nginx Reverse Proxy (optional)
+  # =============================================================================
+  nginx:
+    image: nginx:alpine
+    container_name: ai-refactor-nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./ssl:/etc/nginx/ssl:ro
+    depends_on:
+      - server
+    networks:
+      - ai-refactor-network
+    profiles:
+      - proxy
+
+# =============================================================================
+# Networks
+# =============================================================================
+networks:
+  ai-refactor-network:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.20.0.0/16
+
+# =============================================================================
+# Volumes
+# =============================================================================
+volumes:
+  postgres_data:
+    driver: local
+  redis_data:
+    driver: local

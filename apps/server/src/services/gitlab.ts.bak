@@ -1,0 +1,347 @@
+import { Gitlab } from '@gitbeaker/node';
+import { config } from '../env';
+import { createHmac } from 'crypto';
+
+// GitLab client instance
+const gitlab = new Gitlab({
+  token: config.GITLAB_PERSONAL_TOKEN,
+});
+
+// Types for GitLab operations
+export interface GitLabRepository {
+  id: number;
+  name: string;
+  fullName: string;
+  owner: string;
+  defaultBranch: string;
+  private: boolean;
+  cloneUrl: string;
+  webUrl: string;
+}
+
+export interface GitLabCommit {
+  sha: string;
+  message: string;
+  author: {
+    name: string;
+    email: string;
+    date: string;
+  };
+  webUrl: string;
+}
+
+export interface GitLabFile {
+  newPath: string;
+  oldPath: string;
+  aMode: string;
+  bMode: string;
+  newFile: boolean;
+  renamedFile: boolean;
+  deletedFile: boolean;
+  diff: string;
+}
+
+export interface GitLabFileContent {
+  path: string;
+  content: string;
+  encoding: string;
+  ref: string;
+  blobId: string;
+  size: number;
+}
+
+export interface GitLabMergeRequest {
+  iid: number;
+  title: string;
+  description: string;
+  state: 'opened' | 'closed' | 'merged';
+  sourceBranch: string;
+  targetBranch: string;
+  sourceProjectId: number;
+  targetProjectId: number;
+  webUrl: string;
+}
+
+/**
+ * GitLab Service for handling GitLab operations
+ */
+export class GitLabService {
+  /**
+   * Verify GitLab webhook signature
+   */
+  static verifyWebhookSignature(
+    payload: string | Buffer,
+    signature: string,
+    token: string
+  ): boolean {
+    // GitLab uses X-Gitlab-Token header for webhook verification
+    return signature === token;
+  }
+
+  /**
+   * Fetch repository metadata
+   */
+  static async fetchRepositoryMetadata(projectId: number): Promise<GitLabRepository> {
+    try {
+      const project = await gitlab.Projects.show(projectId);
+
+      return {
+        id: project.id,
+        name: project.name,
+        fullName: project.path_with_namespace,
+        owner: project.namespace.name,
+        defaultBranch: project.default_branch,
+        private: project.visibility === 'private',
+        cloneUrl: project.http_url_to_repo,
+        webUrl: project.web_url,
+      };
+    } catch (error) {
+      console.error(`Failed to fetch GitLab repository metadata for project ${projectId}:`, error);
+      throw new Error(`Failed to fetch repository metadata: ${error}`);
+    }
+  }
+
+  /**
+   * Get commit details
+   */
+  static async getCommit(
+    projectId: number,
+    commitSha: string
+  ): Promise<GitLabCommit> {
+    try {
+      const commit = await gitlab.Commits.show(projectId, commitSha);
+
+      return {
+        sha: commit.id,
+        message: commit.message,
+        author: {
+          name: commit.author_name,
+          email: commit.author_email,
+          date: commit.authored_date,
+        },
+        webUrl: commit.web_url,
+      };
+    } catch (error) {
+      console.error(`Failed to get GitLab commit ${commitSha} for project ${projectId}:`, error);
+      throw new Error(`Failed to fetch commit: ${error}`);
+    }
+  }
+
+  /**
+   * List changed files for a commit
+   */
+  static async listChangedFilesForCommit(
+    projectId: number,
+    commitSha: string
+  ): Promise<GitLabFile[]> {
+    try {
+      const diffs = await gitlab.Commits.diff(projectId, commitSha);
+
+      return diffs.map((diff): GitLabFile => ({
+        newPath: diff.new_path,
+        oldPath: diff.old_path,
+        aMode: diff.a_mode,
+        bMode: diff.b_mode,
+        newFile: diff.new_file,
+        renamedFile: diff.renamed_file,
+        deletedFile: diff.deleted_file,
+        diff: diff.diff,
+      }));
+    } catch (error) {
+      console.error(`Failed to list changed files for GitLab commit ${commitSha}:`, error);
+      throw new Error(`Failed to list changed files: ${error}`);
+    }
+  }
+
+  /**
+   * List changed files for a merge request
+   */
+  static async listChangedFilesForMR(
+    projectId: number,
+    mergeRequestIid: number
+  ): Promise<GitLabFile[]> {
+    try {
+      const diffs = await gitlab.MergeRequests.changes(projectId, mergeRequestIid);
+
+      return diffs.changes.map((diff): GitLabFile => ({
+        newPath: diff.new_path,
+        oldPath: diff.old_path,
+        aMode: diff.a_mode,
+        bMode: diff.b_mode,
+        newFile: diff.new_file,
+        renamedFile: diff.renamed_file,
+        deletedFile: diff.deleted_file,
+        diff: diff.diff,
+      }));
+    } catch (error) {
+      console.error(`Failed to list changed files for GitLab MR !${mergeRequestIid}:`, error);
+      throw new Error(`Failed to list changed files for MR: ${error}`);
+    }
+  }
+
+  /**
+   * Fetch file contents by path and ref
+   */
+  static async fetchFileContent(
+    projectId: number,
+    path: string,
+    ref: string = 'main'
+  ): Promise<GitLabFileContent> {
+    try {
+      const file = await gitlab.RepositoryFiles.show(projectId, path, ref);
+
+      const content = file.encoding === 'base64' 
+        ? Buffer.from(file.content, 'base64').toString('utf-8')
+        : file.content;
+
+      return {
+        path: file.file_path,
+        content,
+        encoding: 'utf-8',
+        ref: file.ref,
+        blobId: file.blob_id,
+        size: file.size,
+      };
+    } catch (error) {
+      console.error(`Failed to fetch GitLab file content for ${path}@${ref}:`, error);
+      throw new Error(`Failed to fetch file content: ${error}`);
+    }
+  }
+
+  /**
+   * Get merge request details
+   */
+  static async getMergeRequest(
+    projectId: number,
+    mergeRequestIid: number
+  ): Promise<GitLabMergeRequest> {
+    try {
+      const mr = await gitlab.MergeRequests.show(projectId, mergeRequestIid);
+
+      return {
+        iid: mr.iid,
+        title: mr.title,
+        description: mr.description || '',
+        state: mr.state,
+        sourceBranch: mr.source_branch,
+        targetBranch: mr.target_branch,
+        sourceProjectId: mr.source_project_id,
+        targetProjectId: mr.target_project_id,
+        webUrl: mr.web_url,
+      };
+    } catch (error) {
+      console.error(`Failed to get GitLab MR !${mergeRequestIid}:`, error);
+      throw new Error(`Failed to get merge request: ${error}`);
+    }
+  }
+
+  /**
+   * Create a note (comment) on a merge request
+   */
+  static async createMRNote(
+    projectId: number,
+    mergeRequestIid: number,
+    body: string
+  ): Promise<{ id: number; webUrl: string }> {
+    try {
+      const note = await gitlab.MergeRequestNotes.create(projectId, mergeRequestIid, body);
+
+      return {
+        id: note.id,
+        webUrl: `${note.web_url}#note_${note.id}`,
+      };
+    } catch (error) {
+      console.error(`Failed to create GitLab MR note on !${mergeRequestIid}:`, error);
+      throw new Error(`Failed to create MR note: ${error}`);
+    }
+  }
+
+  /**
+   * Create a discussion with suggested changes
+   */
+  static async createMRDiscussion(
+    projectId: number,
+    mergeRequestIid: number,
+    commitSha: string,
+    baseSha: string,
+    startSha: string,
+    headSha: string,
+    oldPath: string,
+    newPath: string,
+    oldLine: number,
+    newLine: number,
+    body: string
+  ): Promise<{ id: string; webUrl: string }> {
+    try {
+      const discussion = await gitlab.MergeRequestDiscussions.create(
+        projectId,
+        mergeRequestIid,
+        body,
+        {
+          position: {
+            position_type: 'text',
+            base_sha: baseSha,
+            start_sha: startSha,
+            head_sha: headSha,
+            old_path: oldPath,
+            new_path: newPath,
+            old_line: oldLine,
+            new_line: newLine,
+          },
+        }
+      );
+
+      return {
+        id: discussion.id,
+        webUrl: `${discussion.web_url}#note_${discussion.notes[0]?.id}`,
+      };
+    } catch (error) {
+      console.error(`Failed to create GitLab MR discussion on ${newPath}:${newLine}:`, error);
+      throw new Error(`Failed to create MR discussion: ${error}`);
+    }
+  }
+
+  /**
+   * List user's accessible projects
+   */
+  static async listProjects(): Promise<GitLabRepository[]> {
+    try {
+      const projects = await gitlab.Projects.all({
+        membership: true,
+        simple: true,
+      });
+
+      return projects.map(project => ({
+        id: project.id,
+        name: project.name,
+        fullName: project.path_with_namespace,
+        owner: project.namespace.name,
+        defaultBranch: project.default_branch,
+        private: project.visibility === 'private',
+        cloneUrl: project.http_url_to_repo,
+        webUrl: project.web_url,
+      }));
+    } catch (error) {
+      console.error('Failed to list GitLab projects:', error);
+      throw new Error(`Failed to list projects: ${error}`);
+    }
+  }
+
+  /**
+   * Check if user has access to project
+   */
+  static async hasProjectAccess(projectId: number): Promise<boolean> {
+    try {
+      await gitlab.Projects.show(projectId);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}
+
+// Export GitLab client instance
+export { gitlab };
+
+// Default export
+export default GitLabService;

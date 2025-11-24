@@ -1,0 +1,65 @@
+# Build outputs
+dist/
+build/
+coverage/
+.next/
+.nuxt/
+.output/
+
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Generated files
+*.min.js
+*.min.css
+*.map
+*.tsbuildinfo
+
+# Package manager files
+package-lock.json
+yarn.lock
+pnpm-lock.yaml
+
+# Environment files
+.env*
+
+# Logs
+*.log
+
+# Database files
+*.db
+*.sqlite
+*.sqlite3
+
+# IDE files
+.vscode/
+.idea/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Prisma generated files
+apps/server/prisma/migrations/
+node_modules/
+
+# Auto-generated files
+apps/web/dist/
+apps/server/dist/
+
+# Temporary files
+tmp/
+temp/
+.tmp/
+
+# Documentation build outputs
+docs/dist/
+docs/.vitepress/dist/
+
+# Storybook build outputs
+storybook-static/
+
+# Test coverage
+coverage/
+.nyc_output/

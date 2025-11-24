@@ -1,0 +1,116 @@
+Analyze the following Vue.js code for refactoring opportunities, with special focus on migrating to Vue 3 Composition API and modern best practices.
+
+## File Context:
+- **File**: {FILE_RELATIVE_PATH}
+- **Repository**: {REPO_NAME} ({REPO_PROVIDER})
+- **Lines**: {CODE_LINE_COUNT}
+- **Branch**: {ANALYSIS_BRANCH}
+
+## Specific Areas to Review:
+
+### 1. Composition API Migration
+- Convert Options API components to Composition API using `<script setup>` syntax
+- Replace `this.$refs` with `ref()` and template refs
+- Convert `data()` properties to `ref()` or `reactive()`
+- Transform `computed` properties to `computed()` functions
+- Convert `methods` to regular functions within `setup()`
+- Replace lifecycle hooks with composition API equivalents (`onMounted`, `onUnmounted`, etc.)
+- Convert `watch` options to `watch()` or `watchEffect()`
+
+### 2. Modern Vue 3 Features
+- Use `defineEmits()` and `defineProps()` for component communication
+- Implement `defineExpose()` for component method exposure
+- Utilize `provide/inject` for dependency injection
+- Apply `defineAsyncComponent()` for lazy loading
+- Use `Teleport` for portal-like functionality where appropriate
+
+### 3. TypeScript Integration
+- Add proper TypeScript types for props, emits, and component data
+- Use `PropType` for complex prop validation
+- Implement generic components where beneficial
+- Add type annotations for better IDE support
+
+### 4. Performance Optimizations
+- Identify unnecessary reactivity with `shallowRef()` or `markRaw()`
+- Suggest `v-memo` for expensive list rendering
+- Recommend `defineAsyncComponent` for code splitting
+- Flag potential memory leaks in watchers or event listeners
+
+### 5. Template Improvements
+- Use `v-model` modifiers and custom v-model implementation
+- Apply `<Suspense>` for async components
+- Suggest `<KeepAlive>` for component caching
+- Optimize `v-for` with proper `:key` usage
+
+## Required Output Format:
+
+For each refactoring suggestion, provide a unified diff patch in this exact format:
+
+```diff
+--- a/path/to/component.vue
++++ b/path/to/component.vue
+@@ -line,count +line,count @@
+ context line
+-removed line
++added line
+ context line
+```
+
+## Example Response Structure:
+
+**Title**: Convert to Composition API with script setup
+**Description**: Migrate from Options API to Composition API using `<script setup>` syntax for better TypeScript support and improved code organization.
+**Severity**: info
+**Diff**:
+```diff
+--- a/src/components/UserProfile.vue
++++ b/src/components/UserProfile.vue
+@@ -1,20 +1,15 @@
+ <template>
+   <div class="user-profile">
+-    <h1>{{ fullName }}</h1>
++    <h1>{{ fullName }}</h1>
+     <button @click="updateProfile">Update</button>
+   </div>
+ </template>
+
+-<script>
+-export default {
+-  data() {
+-    return {
+-      firstName: 'John',
+-      lastName: 'Doe'
+-    }
+-  },
+-  computed: {
+-    fullName() {
+-      return `${this.firstName} ${this.lastName}`
+-    }
+-  },
+-  methods: {
+-    updateProfile() {
+-      // update logic
+-    }
+-  }
+-}
++<script setup>
++import { ref, computed } from 'vue'
++
++const firstName = ref('John')
++const lastName = ref('Doe')
++
++const fullName = computed(() => `${firstName.value} ${lastName.value}`)
++
++const updateProfile = () => {
++  // update logic
++}
+ </script>
+```
+
+## Code to Analyze:
+
+**File**: {FILE_RELATIVE_PATH} ({CODE_LINE_COUNT} lines)
+
+{CODE_CONTENT}
+
+Please provide specific, actionable refactoring suggestions with exact unified diff patches for the Vue.js code above.

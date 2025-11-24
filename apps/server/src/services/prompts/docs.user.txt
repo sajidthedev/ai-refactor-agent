@@ -1,0 +1,121 @@
+Analyze the following code and generate comprehensive JSDoc comments or docstrings with inferred types and detailed descriptions.
+
+## File Context:
+- **File**: {FILE_RELATIVE_PATH}
+- **Language**: {CODE_LANGUAGE}
+- **Lines**: {CODE_LINE_COUNT}
+- **Repository**: {REPO_NAME}
+
+## Documentation Requirements:
+
+### 1. Function Documentation
+- **Purpose**: Clear description of what the function does
+- **Parameters**: Type, name, description, and whether optional
+- **Return Value**: Type and description of what is returned
+- **Throws**: Any exceptions or errors that might be thrown
+- **Examples**: Usage examples for complex functions
+- **Since/Version**: When applicable for API versioning
+
+### 2. Class Documentation
+- **Class Description**: Purpose and responsibility of the class
+- **Constructor Parameters**: All constructor arguments with types
+- **Properties**: Public properties with types and descriptions
+- **Methods**: All public methods with full documentation
+- **Inheritance**: Extends/implements relationships
+- **Examples**: Usage patterns and common scenarios
+
+### 3. Type Inference and Annotations
+- **TypeScript**: Use proper TypeScript type annotations
+- **JavaScript**: Use JSDoc type annotations (`@param {type}`, `@returns {type}`)
+- **Generic Types**: Document generic constraints and use cases
+- **Union Types**: Explain when each type variant is used
+- **Complex Objects**: Document object structure and nested properties
+
+### 4. API Documentation
+- **Modules**: Document module exports and purpose
+- **Constants**: Describe purpose and usage of constants
+- **Interfaces**: Document all properties and their purposes
+- **Enums**: Explain possible values and their meanings
+
+### 5. Best Practices
+- Use clear, concise language
+- Include practical examples
+- Document edge cases and limitations
+- Explain complex algorithms or business logic
+- Cross-reference related functions/classes
+- Include links to external documentation when relevant
+
+## Output Format:
+
+Provide unified diff patches showing the original code with added documentation:
+
+```diff
+--- a/path/to/file.js
++++ b/path/to/file.js
+@@ -line,count +line,count @@
+ context line
+-undocumented code
++/**
++ * Documentation here
++ */
++documented code
+ context line
+```
+
+## Example Response Structure:
+
+**Title**: Add comprehensive JSDoc documentation
+**Description**: Generate detailed JSDoc comments with type annotations, parameter descriptions, and usage examples to improve code maintainability and developer experience.
+**Severity**: info
+**Diff**:
+```diff
+--- a/src/utils/dataProcessor.js
++++ b/src/utils/dataProcessor.js
+@@ -1,5 +1,18 @@
++/**
++ * Processes and transforms user data according to specified rules
++ * @param {Object} userData - The user data object to process
++ * @param {string} userData.name - User's full name
++ * @param {number} userData.age - User's age in years
++ * @param {string[]} userData.roles - Array of user roles
++ * @param {Object} options - Processing options
++ * @param {boolean} [options.validateAge=true] - Whether to validate age ranges
++ * @param {string} [options.format='standard'] - Output format ('standard' | 'compact')
++ * @returns {Promise<Object>} Processed user data with normalized fields
++ * @throws {ValidationError} When user data fails validation
++ * @example
++ * const result = await processUserData({ name: 'John', age: 30, roles: ['user'] });
++ */
+ async function processUserData(userData, options = {}) {
+-  // Process the data
++  // Process the data
+   return processedData;
+ }
+```
+
+## Language-Specific Guidelines:
+
+### JavaScript/TypeScript:
+- Use JSDoc format with proper type annotations
+- Include `@param`, `@returns`, `@throws`, `@example` tags
+- Document async functions with Promise return types
+- Use `@typedef` for complex custom types
+
+### Python:
+- Use Google or NumPy docstring format
+- Include type hints in function signatures
+- Document exceptions in `Raises` section
+- Provide comprehensive examples
+
+### Other Languages:
+- Follow language-specific documentation conventions
+- Maintain consistency with existing codebase style
+- Include type information where supported
+
+## Code to Analyze:
+
+**File**: {FILE_RELATIVE_PATH} ({CODE_LINE_COUNT} lines)
+
+{CODE_CONTENT}
+
+Please generate comprehensive documentation with inferred types and detailed descriptions for the code above.
